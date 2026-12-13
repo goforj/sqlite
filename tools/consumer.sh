@@ -121,14 +121,16 @@ export GOMODCACHE="$work/consumer-cache"
 export GOPROXY="file://$work/proxy,https://proxy.golang.org"
 export GONOSUMDB="$module"
 export GONOPROXY=none
-go test -mod=mod -count=1 -v ./...
+# Resolve target-specific dependencies before checking each platform read-only.
+go mod tidy
+go test -mod=readonly -count=1 -v ./...
 selected=$(go list -m -f '{{.Version}}{{if .Replace}} replaced{{end}}' "$module")
 if [[ "$selected" != "$version" ]]; then
   printf 'unexpected consumer module: %s\n' "$selected" >&2
   exit 1
 fi
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-  GOOS=${target%/*} GOARCH=${target#*/} go list -deps -test ./... > "$work/deps"
+  GOOS=${target%/*} GOARCH=${target#*/} go list -mod=readonly -deps -test ./... > "$work/deps"
   if grep -E '^(modernc\.org/sqlite(/|$)|github\.com/glebarez/(go-sqlite|sqlite)(/|$))' "$work/deps"; then
     printf 'legacy SQLite dependency on %s\n' "$target" >&2
     exit 1
