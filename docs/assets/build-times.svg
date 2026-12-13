@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 294" width="800" height="294" role="img" aria-labelledby="title desc">
+  <title id="title">Time to compile and link the same Go app</title>
+  <desc id="desc">With SQLite uncached, the stock driver took 5.012 seconds and GoForj took 3.132 seconds. SQLite engine compilation alone fell from 1.846 to 0.366 seconds.</desc>
+  <rect width="800" height="294" rx="16" fill="#101924"/>
+  <g font-family="system-ui, sans-serif" fill="#f3f6fa" font-size="17">
+    <g font-weight="700" font-size="19">
+      <text x="28" y="38">App build</text>
+      <text x="28" y="165">SQLite engine alone</text>
+      <g text-anchor="end" fill="#69e1cf">
+        <text x="770" y="38">1.88 s saved</text>
+        <text x="770" y="165">80% less time</text>
+      </g>
+    </g>
+    <path d="M28 130H772" stroke="#344355"/>
+    <g fill="#c0cddd">
+      <text x="28" y="72">Stock</text>
+      <text x="28" y="105">GoForj</text>
+      <text x="28" y="199">Stock</text>
+      <text x="28" y="232">GoForj</text>
+    </g>
+    <g fill="#7f95b1">
+      <rect x="118" y="56" width="548" height="18" rx="4"/>
+      <rect x="118" y="183" width="201.84" height="18" rx="4"/>
+    </g>
+    <g fill="#49ceba">
+      <rect x="118" y="89" width="342.45" height="18" rx="4"/>
+      <rect x="118" y="216" width="40.02" height="18" rx="4"/>
+    </g>
+    <g font-family="monospace">
+      <text x="680" y="72">5.012 s</text>
+      <text x="475" y="105">3.132 s</text>
+      <text x="334" y="199">1.846 s</text>
+      <text x="172" y="232">0.366 s</text>
+    </g>
+    <text x="28" y="270" font-size="15" fill="#b4c6dc">Median of 5 builds per driver · Apple M4 Max · Go 1.27.0 · Only SQLite and its dependents uncached</text>
+  </g>
+</svg>

@@ -33,3 +33,15 @@ jobs:
           go-version: "1.27.0"
       - run: make ${{ matrix.target }}
       - run: git diff --exit-code
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
+      - run: govulncheck ./...
+      - run: govulncheck ./...
+        working-directory: tools/generate
