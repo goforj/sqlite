@@ -1,8 +1,8 @@
 # Maintaining the driver
 
-## Adoption decision
+## Build and runtime measurements
 
-Hold the release until both Go versions pass on each target and the correctness and performance checks pass on the proposed revision. The strongest reason to adopt it is repeated compilation of SQLite on clean builders. Developers who already have a warm Go build cache should expect little difference.
+Before tagging a release, require both Go versions to pass on every target and check correctness and performance on the proposed revision. The strongest reason to adopt it is repeated compilation of SQLite on clean builders. Developers who already have a warm Go build cache should expect little difference.
 
 On an Apple M4 Max with Go 1.27.0, CGO disabled and unrelated dependencies warm, the local rehearsal produced these medians.
 
@@ -30,6 +30,10 @@ Investigate missing samples and failures on an idle host. Do not drop individual
 The generator parses and type-checks upstream Go source for each target. It partitions declarations into a shared package, an initializer and twelve function packages. The driver imports the packages it calls directly. Cyclic references between partitions use private `//go:linkname` directives. The generator also rewrites integer conversions, local scratch storage and callback references. These transformations depend on the source shape of the pinned release.
 
 The generated engine occupies about 37 MiB of source across six targets. Darwin arm64 alone uses 3,968 linker directives. They bind symbols within this generation. Changes to the Go compiler or upstream code can still invalidate assumptions about type layout, pointer lifetimes or initialization. Keep the ordinary Go compiler settings and rerun the verification suite on each supported Go release.
+
+## Check upstream changes
+
+The weekly [source check](.github/workflows/upstream.yml) runs `python3 tools/upstream.py`. It fails when a new driver or GORM release appears or the latest modernc release changes files under `lib/`. A modernc release that changes only its own driver leaves our engine unchanged. Review the upstream changes before updating the pins and regenerating.
 
 ## Reproduce the package
 
