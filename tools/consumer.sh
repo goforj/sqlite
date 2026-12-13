@@ -5,6 +5,10 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d /tmp/sqlite-consumer.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 export GOWORK=off CGO_ENABLED=0 GOFLAGS=-modcacherw
+# Resolve the selected toolchain before isolating the module caches. A downloaded
+# toolchain would otherwise leave read-only directories in both scratch caches.
+goroot=$(go env GOROOT)
+export PATH="$goroot/bin:$PATH" GOTOOLCHAIN=local
 version=v0.0.0-lab
 module=goforj.dev/sqlite
 proxy="$work/proxy/$module/@v"
