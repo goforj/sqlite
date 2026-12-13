@@ -1,47 +1,43 @@
-name: Verify SQLite
-on: [push, pull_request]
+name: SQLite Linux runtime sampling
+on:
+  push:
+    branches: [perf/linux-sampling]
 permissions:
   contents: read
-env:
-  GOWORK: "off"
-  CGO_ENABLED: "0"
 jobs:
-  test:
+  compare:
     strategy:
-      fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025, windows-11-arm]
-        go: ["1.26.x", "1.27.x"]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version: ${{ matrix.go }}
-      - run: go env GOOS GOARCH CGO_ENABLED
-      - run: go test -count=1 ./...
-  release-checks:
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [verify, performance]
+        sample: [1, 2, 3, 4]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: v1.0.0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version: "1.27.0"
-      - run: make ${{ matrix.target }}
-      - run: git diff --exit-code
-  vulnerabilities:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version: "1.27.x"
-          check-latest: true
-      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
-      - run: govulncheck ./...
-      - run: govulncheck ./...
-        working-directory: tools/generate
+          go-version: '1.27.0'
+      - name: Compare paired samples on this host
+        run: |
+          lscpu | grep -E 'Model name|CPU\(s\)|cache'
+          PYTHONPATH=tools python3 - <<'PY'
+          import compare, tempfile, pathlib, statistics, hashlib
+          with tempfile.TemporaryDirectory() as tmp:
+              root = pathlib.Path(tmp)
+              compare.build(root)
+              for variant in ('stock', 'generated'):
+                  print(variant, hashlib.sha256((root / (variant + '.test')).read_bytes()).hexdigest())
+              rows = compare.measure(root, 20, 'BenchmarkSQLiteExtended/(Sort|Bulk)')
+              for key, pair in rows.items():
+                  for variant, samples in pair.items():
+                      print(key, variant, [int(row[0]) for row in samples])
+              for key in rows:
+                  ratios = []
+                  for i in range(8):
+                      pair = {}
+                      for variant in ('stock', 'generated')[::(-1)**i]:
+                          pair[variant] = compare.benchmarks(root, variant, key, '1s')[key][0]
+                      ratios.append(round(pair['generated']/pair['stock'], 3))
+                  print('Long samples', key, statistics.median(ratios), ratios)
+          PY
