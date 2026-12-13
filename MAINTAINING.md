@@ -4,7 +4,22 @@
 
 Before tagging a release, require both Go versions to pass on every target and check correctness and performance on the proposed revision. The strongest reason to adopt it is repeated compilation of SQLite on clean builders. Developers who already have a warm Go build cache should expect little difference.
 
-On an Apple M4 Max with Go 1.27.0, CGO disabled and unrelated dependencies warm, the local rehearsal produced these medians.
+## v1.0.0 results
+
+The [Linux amd64 release benchmark](https://github.com/goforj/sqlite/actions/runs/49071587325/job/150948662500) measured engine compilation at 5.884 s for the stock driver and 2.933 s for GoForj over five alternating pairs.
+
+For the app comparison we built the same GoForj v0.48.1 CLI and web API app on an Apple M4 Max with Go 1.27.0 and cgo disabled. Only the SQLite import and driver dependencies changed. The stock app used glebarez/sqlite v1.11.0. Both used modernc.org/sqlite v1.63.0 as the engine source.
+
+| App compile and link | Stock | GoForj v1.0.0 | Pairs |
+| --- | ---: | ---: | ---: |
+| SQLite and its dependents uncached | 4.729 s | 3.109 s | 7 |
+| Warm packages, fresh link | 0.920 s | 0.910 s | 8 |
+
+We alternated build order and removed the output before each build. Each uncached build started with a copy of the same cache of unrelated dependencies. Timings exclude downloads and code generation. An earlier five-pair run during other test activity measured 7.258 s and 4.363 s respectively. The README reports the quieter run.
+
+## Pre-release comparison
+
+The chart in the README uses this earlier rehearsal on an Apple M4 Max with Go 1.27.0, cgo disabled and unrelated dependencies warm.
 
 | Workload | Stock | Generated | Samples per driver |
 | --- | ---: | ---: | ---: |
