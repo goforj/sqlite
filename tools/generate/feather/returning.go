@@ -18,11 +18,12 @@ type returningPass struct {
 }
 
 // returningPasses keeps SQLite's record encoding, authorization, FK checks
-// and result ordering. A single packed record needs no temporary B-tree.
+// and result ordering. One rowid record needs no temporary B-tree.
 func returningPasses() map[string]returningPass {
 	const cur = "(*TReturning)(unsafe.Pointer(pReturning)).FiRetCur"
 	const after = "_sqlite3CodeRowTrigger(tls, pParse, pTrigger, int32(TK_INSERT), uintptr(0), int32(TRIGGER_AFTER), pTab, regData-2-int32((*TTable)(unsafe.Pointer(pTab)).FnCol), onError, endOfLoop)"
 	const assign = cur + " = v1"
+	const encode = "_sqlite3ExprCodeFactorable(tls, pParse, pCol, reg+i)"
 	const rowid = "_sqlite3VdbeAddOp2(tls, v, int32(OP_NewRowid), " + cur + ", reg+i+1)"
 	const insert = "_sqlite3VdbeAddOp3(tls, v, int32(OP_Insert), " + cur + ", reg+i, reg+i+1)"
 	const rewind = "addrRewind = _sqlite3VdbeAddOp1(tls, v, int32(OP_Rewind), " + cur + ")"
@@ -50,16 +51,21 @@ func returningPasses() map[string]returningPass {
 			},
 		},
 		"_codeReturningTrigger": {
-			deps: []string{"OP_Cast", "SQLITE_AFF_BLOB"},
+			deps: []string{"TExpr", "TK_REGISTER", "TK_COLUMN"},
 			edits: map[string]string{
 				// SQLite numbers cursors from zero. Complementing the index
 				// keeps the flag local to TReturning without an ABI change.
 				assign: "if " + cur + " < 0 { v1 = ^v1 }\n" + assign,
-				// OP_MakeRecord may leave virtual trailing zeros. A BLOB
-				// cast expands them before the pseudo cursor reads them.
-				rowid + "\n" + insert: "if " + cur + ` < 0 {
-					_sqlite3VdbeAddOp2(tls, v, int32(OP_Cast), reg+i, int32(SQLITE_AFF_BLOB))
-				} else {` + rowid + "\n" + insert + "}",
+				// SQLite resolves both rowid and its INTEGER PRIMARY KEY
+				// alias to the same register. Keep all other projections on
+				// the spillable path, including virtual zeroblob tails.
+				encode: `if ret := (*TReturning)(unsafe.Pointer(pReturning)); ret.FiRetCur < 0 {
+					expr := (*TExpr)(unsafe.Pointer(pCol))
+					if nCol != 1 || expr.Fop != TK_REGISTER || expr.Fop2 != TK_COLUMN || expr.FiColumn != -1 {
+						ret.FiRetCur = ^ret.FiRetCur
+					}
+				}` + "\n" + encode,
+				rowid + "\n" + insert: "if " + cur + " >= 0 {" + rowid + "\n" + insert + "}",
 			},
 		},
 		"_sqlite3FinishCoding": {

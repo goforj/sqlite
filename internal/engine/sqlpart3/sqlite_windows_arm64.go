@@ -3035,6 +3035,12 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 					break
 				}
 				pCol = (*(*TExprList_item)(unsafe.Pointer(pNew + 8 + uintptr(i)*32))).FpExpr
+				if ret := (*TReturning)(unsafe.Pointer(pReturning)); ret.FiRetCur < 0 {
+					expr := (*TExpr)(unsafe.Pointer(pCol))
+					if nCol != 1 || expr.Fop != TK_REGISTER || expr.Fop2 != TK_COLUMN || expr.FiColumn != -1 {
+						ret.FiRetCur = ^ret.FiRetCur
+					}
+				}
 				_sqlite3ExprCodeFactorable(tls, pParse, pCol, reg+i)
 				if int32(_sqlite3ExprAffinity(tls, pCol)) == 69 {
 					_sqlite3VdbeAddOp1(tls, v, int32(OP_RealAffinity), reg+i)
@@ -3045,9 +3051,7 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 				i = i + 1
 			}
 			_sqlite3VdbeAddOp3(tls, v, int32(OP_MakeRecord), reg, i, reg+i)
-			if (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur < 0 {
-				_sqlite3VdbeAddOp2(tls, v, int32(OP_Cast), reg+i, int32(SQLITE_AFF_BLOB))
-			} else {
+			if (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur >= 0 {
 				_sqlite3VdbeAddOp2(tls, v, int32(OP_NewRowid), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i+1)
 				_sqlite3VdbeAddOp3(tls, v, int32(OP_Insert), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i, reg+i+1)
 			}
