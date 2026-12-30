@@ -15,6 +15,14 @@ DRIVER = "goforj.dev/sqlite"
 ENGINE = "modernc.org/sqlite/lib"
 
 
+def compilation_cpu_seconds(actions):
+    """Go omits zero CmdUser and CmdSys durations from individual build actions."""
+    total = sum(a.get("CmdUser", 0) + a.get("CmdSys", 0) for a in actions)
+    if total <= 0:
+        raise ValueError("No CPU time recorded for the driver build")
+    return total / 1e9
+
+
 def measure(work, rounds):
     env = dict(os.environ, GOWORK="off", CGO_ENABLED="0", GOFLAGS="", GOCACHE=str(work / "seed"))
     for name in ("go.mod", "go.sum"):
@@ -45,7 +53,7 @@ def measure(work, rounds):
                 engine = [a for a in actions if a["Package"] != name]
                 duration = (max(datetime.fromisoformat(a["TimeDone"]) for a in engine)
                             - min(datetime.fromisoformat(a["TimeStart"]) for a in engine))
-                cpu = sum(a["CmdUser"] + a["CmdSys"] for a in actions) / 1e9
+                cpu = compilation_cpu_seconds(actions)
                 samples[name].append((duration.total_seconds(), wall, cpu))
                 print(name, "engine, wall, CPU (seconds)", samples[name][-1], flush=True)
     for key, values in samples.items():

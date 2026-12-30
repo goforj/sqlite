@@ -13,6 +13,17 @@ class PerformanceTests(unittest.TestCase):
         self.runtime = {i: {"stock": [(100, 32, 1)] * 10, "generated": [(99, 32, 1)] * 10}
                         for i in [*range(14), "BenchmarkSQLiteReturning"]}
 
+    def test_build_cpu_accepts_omitted_zero_counters(self):
+        actions = [{"CmdUser": 900_000_000}, {"CmdSys": 500_000_000},
+                   {"CmdUser": 18_000_000, "CmdSys": 82_000_000}, {}]
+        self.assertEqual(builds.compilation_cpu_seconds(actions), 1.5)
+
+    def test_build_cpu_rejects_missing_totals(self):
+        for actions in ([], [{}], [{"CmdUser": 0, "CmdSys": 0}]):
+            with self.subTest(actions=actions):
+                with self.assertRaisesRegex(ValueError, "No CPU time"):
+                    builds.compilation_cpu_seconds(actions)
+
     def test_only_external_tests_are_shared(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
