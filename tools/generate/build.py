@@ -37,6 +37,40 @@ def reduce_driver_allocations(raw):
 	copy(b, (*libc.RawMem)(unsafe.Pointer(p))[:len:len])
 	return string(b), nil""", r"""	return string((*libc.RawMem)(unsafe.Pointer(p))[:len:len]), nil""")
 
+    # Only the statement and tail output slots are reusable. Their values
+    # point into separately owned SQLite and query storage.
+    replace("beginMode       string", "beginMode       string\n\tprepareSlots    uintptr")
+    replace("c.tls.Close()", """c.free(c.prepareSlots)
+		c.prepareSlots = 0
+		c.tls.Close()""")
+    replace(r"""	var ppstmt, pptail uintptr
+
+	defer func() {
+		c.free(ppstmt)
+		c.free(pptail)
+	}()
+
+	if ppstmt, err = c.malloc(int(ptrSize)); err != nil {
+		return 0, err
+	}
+
+	if pptail, err = c.malloc(int(ptrSize)); err != nil {
+		return 0, err
+	}""", r"""	ppstmt := c.prepareSlots
+	if ppstmt == 0 {
+		ppstmt, err = c.malloc(2 * int(ptrSize))
+		if err != nil {
+			return 0, err
+		}
+	}
+	// A nested prepare must not overwrite the caller's output slots.
+	c.prepareSlots = 0
+	defer func() {
+		c.free(c.prepareSlots)
+		c.prepareSlots = ppstmt
+	}()
+	pptail := ppstmt + ptrSize""")
+
     # Direct execution never publishes the temporary statement through
     # driver.Stmt. Only explicit Prepare needs a separately owned wrapper.
     replace("s, err := c.prepare(ctx, query)", """sqlText, err := libc.CString(query)

@@ -798,6 +798,7 @@ type conn struct {
 
 	writeTimeFormat string
 	beginMode       string
+	prepareSlots    uintptr
 }
 
 func newConn(dsn string) (*conn, error) {
@@ -1275,20 +1276,20 @@ func (c *conn) finalize(pstmt uintptr) error {
 //
 // );
 func (c *conn) prepareV2(zSQL *uintptr) (pstmt uintptr, err error) {
-	var ppstmt, pptail uintptr
-
+	ppstmt := c.prepareSlots
+	if ppstmt == 0 {
+		ppstmt, err = c.malloc(2 * int(ptrSize))
+		if err != nil {
+			return 0, err
+		}
+	}
+	// A nested prepare must not overwrite the caller's output slots.
+	c.prepareSlots = 0
 	defer func() {
-		c.free(ppstmt)
-		c.free(pptail)
+		c.free(c.prepareSlots)
+		c.prepareSlots = ppstmt
 	}()
-
-	if ppstmt, err = c.malloc(int(ptrSize)); err != nil {
-		return 0, err
-	}
-
-	if pptail, err = c.malloc(int(ptrSize)); err != nil {
-		return 0, err
-	}
+	pptail := ppstmt + ptrSize
 
 	for {
 		switch rc := sqlpart3.Xsqlite3_prepare_v2(c.tls, c.db, *zSQL, -1, ppstmt, pptail); rc {
@@ -1433,6 +1434,8 @@ func (c *conn) Close() error {
 	}
 
 	if c.tls != nil {
+		c.free(c.prepareSlots)
+		c.prepareSlots = 0
 		c.tls.Close()
 		c.tls = nil
 	}
