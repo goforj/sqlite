@@ -1276,6 +1276,8 @@ const TK_NULL = 122
 
 const TK_NULLS = 83
 
+const TK_REGISTER = 176
+
 const TK_SELECT = 139
 
 const TK_SELECT_COLUMN = 178
@@ -4937,6 +4939,9 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 			v2 = pParse + 56
 			v1 = *(*int32)(unsafe.Pointer(v2))
 			*(*int32)(unsafe.Pointer(v2)) = *(*int32)(unsafe.Pointer(v2)) + 1
+			if (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur < 0 {
+				v1 = ^v1
+			}
 			(*TReturning)(unsafe.Pointer(pReturning)).FiRetCur = v1
 		}
 		(*(*TNameContext)(unsafe.Pointer(bp + 208))).FpParse = pParse
@@ -4956,6 +4961,12 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 					break
 				}
 				pCol = (*(*TExprList_item)(unsafe.Pointer(pNew + 8 + uintptr(i)*32))).FpExpr
+				if ret := (*TReturning)(unsafe.Pointer(pReturning)); ret.FiRetCur < 0 {
+					expr := (*TExpr)(unsafe.Pointer(pCol))
+					if nCol != 1 || expr.Fop != TK_REGISTER || expr.Fop2 != TK_COLUMN || expr.FiColumn != -1 {
+						ret.FiRetCur = ^ret.FiRetCur
+					}
+				}
 				_sqlite3ExprCodeFactorable(tls, pParse, pCol, reg+i)
 				if int32(_sqlite3ExprAffinity(tls, pCol)) == 69 {
 					_sqlite3VdbeAddOp1(tls, v, int32(OP_RealAffinity), reg+i)
@@ -4966,8 +4977,10 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 				i = i + 1
 			}
 			_sqlite3VdbeAddOp3(tls, v, int32(OP_MakeRecord), reg, i, reg+i)
-			_sqlite3VdbeAddOp2(tls, v, int32(OP_NewRowid), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i+1)
-			_sqlite3VdbeAddOp3(tls, v, int32(OP_Insert), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i, reg+i+1)
+			if (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur >= 0 {
+				_sqlite3VdbeAddOp2(tls, v, int32(OP_NewRowid), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i+1)
+				_sqlite3VdbeAddOp3(tls, v, int32(OP_Insert), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i, reg+i+1)
+			}
 		}
 	}
 	_sqlite3ExprListDelete(tls, unsafe.Pointer(db), pNew)

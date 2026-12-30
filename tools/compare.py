@@ -15,6 +15,13 @@ def run(work, *args, **env):
     return subprocess.check_output(args, cwd=work, env=dict(os.environ, **env), text=True)
 
 
+def shared_tests(root):
+    """Only external-package tests can run unchanged against both drivers."""
+    for path in root.glob("*_test.go"):
+        if re.search(r"^package sqlite_test$", path.read_text(), re.M):
+            yield path
+
+
 def build(work):
     for name in ("go.mod", "go.sum"):
         (work / name).write_bytes((ROOT / "tools/generate" / name).read_bytes())
@@ -26,7 +33,7 @@ def build(work):
     for variant in ("stock", "generated"):
         source = work / variant
         source.mkdir()
-        for path in [*ROOT.glob("*_test.go"), fixtures / "handoff_test.go", fixtures / "cpu_test.go"]:
+        for path in [*shared_tests(ROOT), fixtures / "handoff_test.go", fixtures / "cpu_test.go"]:
             raw = path.read_text().replace("package sqlite_test", "package comparison")
             raw = raw.replace("b.ReportAllocs()", "b.ReportAllocs(); defer reportCPU(b, processCPU(b))")
             if variant == "stock":

@@ -941,6 +941,8 @@ const OP_Init = 8
 
 const OP_Insert = 129
 
+const OP_IsNull = 51
+
 const OP_JournalMode = 4
 
 const OP_MakeRecord = 98
@@ -953,7 +955,11 @@ const OP_NotExists = 30
 
 const OP_NotFound = 27
 
+const OP_Null = 76
+
 const OP_OpenEphemeral = 119
+
+const OP_OpenPseudo = 122
 
 const OP_OpenRead = 113
 
@@ -1407,6 +1413,8 @@ const TK_NO = 67
 const TK_NULL = 122
 
 const TK_RANGE = 90
+
+const TK_REGISTER = 176
 
 const TK_SELECT = 139
 
@@ -3761,6 +3769,9 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 			v2 = pParse + 56
 			v1 = *(*int32)(unsafe.Pointer(v2))
 			*(*int32)(unsafe.Pointer(v2)) = *(*int32)(unsafe.Pointer(v2)) + 1
+			if (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur < 0 {
+				v1 = ^v1
+			}
 			(*TReturning)(unsafe.Pointer(pReturning)).FiRetCur = v1
 		}
 		(*(*TNameContext)(unsafe.Pointer(bp + 208))).FpParse = pParse
@@ -3780,6 +3791,12 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 					break
 				}
 				pCol = (*(*TExprList_item)(unsafe.Pointer(pNew + 8 + uintptr(i)*32))).FpExpr
+				if ret := (*TReturning)(unsafe.Pointer(pReturning)); ret.FiRetCur < 0 {
+					expr := (*TExpr)(unsafe.Pointer(pCol))
+					if nCol != 1 || expr.Fop != TK_REGISTER || expr.Fop2 != TK_COLUMN || expr.FiColumn != -1 {
+						ret.FiRetCur = ^ret.FiRetCur
+					}
+				}
 				_sqlite3ExprCodeFactorable(tls, pParse, pCol, reg+i)
 				if int32(_sqlite3ExprAffinity(tls, pCol)) == 69 {
 					_sqlite3VdbeAddOp1(tls, v, int32(OP_RealAffinity), reg+i)
@@ -3790,8 +3807,10 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 				i = i + 1
 			}
 			_sqlite3VdbeAddOp3(tls, v, int32(OP_MakeRecord), reg, i, reg+i)
-			_sqlite3VdbeAddOp2(tls, v, int32(OP_NewRowid), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i+1)
-			_sqlite3VdbeAddOp3(tls, v, int32(OP_Insert), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i, reg+i+1)
+			if (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur >= 0 {
+				_sqlite3VdbeAddOp2(tls, v, int32(OP_NewRowid), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i+1)
+				_sqlite3VdbeAddOp3(tls, v, int32(OP_Insert), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i, reg+i+1)
+			}
 		}
 	}
 	_sqlite3ExprListDelete(tls, unsafe.Pointer(db), pNew)
@@ -7754,21 +7773,32 @@ func _sqlite3FinishCoding(tls *libc.TLS, pParse uintptr) {
 			pReturning = (*(*struct{ FpReturning uintptr })(unsafe.Pointer(&(*TParse)(unsafe.Pointer(pParse)).Fu1))).FpReturning
 			if (*TReturning)(unsafe.Pointer(pReturning)).FnRetCol != 0 {
 				_sqlite3VdbeAddOp0(tls, v, int32(OP_FkCheck))
-				addrRewind = _sqlite3VdbeAddOp1(tls, v, int32(OP_Rewind), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur)
+				ret := (*TReturning)(unsafe.Pointer(pReturning))
+				cursor := ret.FiRetCur
+				if cursor < 0 {
+					cursor = ^cursor
+					packed := ret.FiRetReg + ret.FnRetCol
+					addrRewind = _sqlite3VdbeAddOp2(tls, v, int32(OP_IsNull), packed, 0)
+					_sqlite3VdbeAddOp3(tls, v, int32(OP_OpenPseudo), cursor, packed, ret.FnRetCol)
+				} else {
+					addrRewind = _sqlite3VdbeAddOp1(tls, v, int32(OP_Rewind), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur)
+				}
 				reg = (*TReturning)(unsafe.Pointer(pReturning)).FiRetReg
 				i = 0
 				for {
 					if !(i < (*TReturning)(unsafe.Pointer(pReturning)).FnRetCol) {
 						break
 					}
-					_sqlite3VdbeAddOp3(tls, v, int32(OP_Column), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, i, reg+i)
+					_sqlite3VdbeAddOp3(tls, v, int32(OP_Column), cursor, i, reg+i)
 					goto _1
 				_1:
 					;
 					i = i + 1
 				}
 				_sqlite3VdbeAddOp2(tls, v, int32(OP_ResultRow), reg, i)
-				_sqlite3VdbeAddOp2(tls, v, int32(OP_Next), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, addrRewind+1)
+				if ret.FiRetCur >= 0 {
+					_sqlite3VdbeAddOp2(tls, v, int32(OP_Next), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, addrRewind+1)
+				}
 				_sqlite3VdbeJumpHere(tls, v, addrRewind)
 			}
 		}
@@ -7831,7 +7861,11 @@ func _sqlite3FinishCoding(tls *libc.TLS, pParse uintptr) {
 		if int32(Tbft(*(*uint16)(unsafe.Pointer(pParse + 40))&0x8>>3)) != 0 {
 			pRet = (*(*struct{ FpReturning uintptr })(unsafe.Pointer(&(*TParse)(unsafe.Pointer(pParse)).Fu1))).FpReturning
 			if (*TReturning)(unsafe.Pointer(pRet)).FnRetCol != 0 {
-				_sqlite3VdbeAddOp2(tls, v, int32(OP_OpenEphemeral), (*TReturning)(unsafe.Pointer(pRet)).FiRetCur, (*TReturning)(unsafe.Pointer(pRet)).FnRetCol)
+				if ret := (*TReturning)(unsafe.Pointer(pRet)); ret.FiRetCur < 0 {
+					_sqlite3VdbeAddOp2(tls, v, int32(OP_Null), 0, ret.FiRetReg+ret.FnRetCol)
+				} else {
+					_sqlite3VdbeAddOp2(tls, v, int32(OP_OpenEphemeral), (*TReturning)(unsafe.Pointer(pRet)).FiRetCur, (*TReturning)(unsafe.Pointer(pRet)).FnRetCol)
+				}
 			}
 		}
 		_sqlite3VdbeGoto(tls, v, int32(1))

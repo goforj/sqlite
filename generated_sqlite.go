@@ -501,12 +501,13 @@ func toNamedValues(vals []driver.Value) (r []driver.NamedValue) {
 
 func (s *stmt) exec(ctx context.Context, args []driver.NamedValue) (r driver.Result, err error) {
 	var pstmt uintptr
-	var done int32
+	var done *int32
 	if ctx != nil && ctx.Done() != nil {
-		defer interruptOnDone(ctx, s.c, &done)()
+		done = new(int32)
+		defer interruptOnDone(ctx, s.c, done)()
 	}
 
-	for psql := s.psql; *(*byte)(unsafe.Pointer(psql)) != 0 && atomic.LoadInt32(&done) == 0; {
+	for psql := s.psql; *(*byte)(unsafe.Pointer(psql)) != 0 && (done == nil || atomic.LoadInt32(done) == 0); {
 		if pstmt, err = s.c.prepareV2(&psql); err != nil {
 			return nil, err
 		}
@@ -583,13 +584,14 @@ func (s *stmt) Query(args []driver.Value) (driver.Rows, error) { //TODO StmtQuer
 	return s.query(context.Background(), toNamedValues(args))
 }
 
-func (s *stmt) query(ctx context.Context, args []driver.NamedValue) (r driver.Rows, err error) {
+func (s stmt) query(ctx context.Context, args []driver.NamedValue) (r driver.Rows, err error) {
 	var pstmt uintptr // C-pointer to prepared statement
-	var done int32    // done indicator (atomic usage)
+	var done *int32   // done indicator (atomic usage)
 
 	// context honoring
 	if ctx != nil && ctx.Done() != nil {
-		defer interruptOnDone(ctx, s.c, &done)()
+		done = new(int32)
+		defer interruptOnDone(ctx, s.c, done)()
 	}
 
 	// generally, query may contain multiple SQL statements
@@ -599,7 +601,7 @@ func (s *stmt) query(ctx context.Context, args []driver.NamedValue) (r driver.Ro
 	// loop on all but last statements
 	for pzTail := s.psql; ; {
 		// honor the context
-		if atomic.LoadInt32(&done) != 0 {
+		if done != nil && atomic.LoadInt32(done) != 0 {
 			return nil, ctx.Err()
 		}
 
@@ -789,6 +791,7 @@ type conn struct {
 
 	writeTimeFormat string
 	beginMode       string
+	prepareSlots    uintptr
 }
 
 func newConn(dsn string) (*conn, error) {
@@ -947,9 +950,7 @@ func (c *conn) columnText(pstmt uintptr, iCol int) (v string, err error) {
 		return "", nil
 	}
 
-	b := make([]byte, len)
-	copy(b, (*libc.RawMem)(unsafe.Pointer(p))[:len:len])
-	return string(b), nil
+	return string((*libc.RawMem)(unsafe.Pointer(p))[:len:len]), nil
 }
 
 // double sqlite3_column_double(sqlite3_stmt*, int iCol);
@@ -1268,20 +1269,20 @@ func (c *conn) finalize(pstmt uintptr) error {
 //
 // );
 func (c *conn) prepareV2(zSQL *uintptr) (pstmt uintptr, err error) {
-	var ppstmt, pptail uintptr
-
+	ppstmt := c.prepareSlots
+	if ppstmt == 0 {
+		ppstmt, err = c.malloc(2 * int(ptrSize))
+		if err != nil {
+			return 0, err
+		}
+	}
+	// A nested prepare must not overwrite the caller's output slots.
+	c.prepareSlots = 0
 	defer func() {
-		c.free(ppstmt)
-		c.free(pptail)
+		c.free(c.prepareSlots)
+		c.prepareSlots = ppstmt
 	}()
-
-	if ppstmt, err = c.malloc(int(ptrSize)); err != nil {
-		return 0, err
-	}
-
-	if pptail, err = c.malloc(int(ptrSize)); err != nil {
-		return 0, err
-	}
+	pptail := ppstmt + ptrSize
 
 	for {
 		switch rc := sqlite3.Xsqlite3_prepare_v2(c.tls, c.db, *zSQL, -1, ppstmt, pptail); rc {
@@ -1426,6 +1427,8 @@ func (c *conn) Close() error {
 	}
 
 	if c.tls != nil {
+		c.free(c.prepareSlots)
+		c.prepareSlots = 0
 		c.tls.Close()
 		c.tls = nil
 	}
@@ -1480,7 +1483,8 @@ func (c *conn) Exec(query string, args []driver.Value) (driver.Result, error) {
 }
 
 func (c *conn) exec(ctx context.Context, query string, args []driver.NamedValue) (r driver.Result, err error) {
-	s, err := c.prepare(ctx, query)
+	sqlText, err := libc.CString(query)
+	s := stmt{c: c, psql: sqlText}
 	if err != nil {
 		return nil, err
 	}
@@ -1491,7 +1495,7 @@ func (c *conn) exec(ctx context.Context, query string, args []driver.NamedValue)
 		}
 	}()
 
-	return s.(*stmt).exec(ctx, args)
+	return s.exec(ctx, args)
 }
 
 // Prepare returns a prepared statement, bound to this connection.
@@ -1517,7 +1521,8 @@ func (c *conn) Query(query string, args []driver.Value) (driver.Rows, error) {
 }
 
 func (c *conn) query(ctx context.Context, query string, args []driver.NamedValue) (r driver.Rows, err error) {
-	s, err := c.prepare(ctx, query)
+	sqlText, err := libc.CString(query)
+	s := stmt{c: c, psql: sqlText}
 	if err != nil {
 		return nil, err
 	}
@@ -1528,7 +1533,7 @@ func (c *conn) query(ctx context.Context, query string, args []driver.NamedValue
 		}
 	}()
 
-	return s.(*stmt).query(ctx, args)
+	return s.query(ctx, args)
 }
 
 // Driver implements database/sql/driver.Driver.
