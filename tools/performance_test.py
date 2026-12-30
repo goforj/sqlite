@@ -1,6 +1,9 @@
 """Calibrate the release checks with synthetic samples independent of host load."""
+from pathlib import Path
+import tempfile
 import unittest
 
+from compare import shared_tests
 from performance import builds, regressions
 
 
@@ -9,6 +12,14 @@ class PerformanceTests(unittest.TestCase):
         self.build = {builds.STOCK: [(1, 1)], builds.DRIVER: [(.4, .5)]}
         self.runtime = {i: {"stock": [(100, 32, 1)] * 10, "generated": [(99, 32, 1)] * 10}
                         for i in [*range(14), "BenchmarkSQLiteReturning"]}
+
+    def test_only_external_tests_are_shared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "native_test.go").write_text("//go:build linux\n\npackage sqlite\n")
+            public = root / "public_test.go"
+            public.write_text("//go:build linux\n\npackage sqlite_test\n")
+            self.assertEqual(list(shared_tests(root)), [public])
 
     def test_missing_returning_with_another_workload(self):
         self.runtime["unrelated"] = self.runtime.pop("BenchmarkSQLiteReturning")
