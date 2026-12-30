@@ -7333,6 +7333,16 @@ func _sqlite3Insert(tls *libc.TLS, pParse uintptr, pTabList uintptr, pSelect uin
 		_sqlite3VdbeAddOp2(tls, v, int32(OP_AddImm), regRowCount, int32(1))
 	}
 	if pTrigger != 0 {
+		if pSelect == 0 && pList != 0 && pUpsert == 0 && (*TTable)(unsafe.Pointer(pTab)).FeTabType == 0 {
+			parse := (*TParse)(unsafe.Pointer(pParse))
+			trigger := (*TTrigger)(unsafe.Pointer(pTrigger))
+			if parse.Fnested == 0 && parse.FpTriggerTab == 0 && parse.FpToplevel == 0 && trigger.FbReturning != 0 && trigger.FpNext == 0 {
+				ret := *(**TReturning)(unsafe.Pointer(&parse.Fu1))
+				if ret != nil && &ret.FretTrig == trigger && ret.FnRetCol == 0 {
+					ret.FiRetCur = -1
+				}
+			}
+		}
 		_sqlite3CodeRowTrigger(tls, pParse, pTrigger, int32(TK_INSERT), uintptr(0), int32(TRIGGER_AFTER), pTab, regData-2-int32((*TTable)(unsafe.Pointer(pTab)).FnCol), onError, endOfLoop)
 	}
 	_sqlite3VdbeResolveLabel(tls, v, endOfLoop)
@@ -11249,6 +11259,17 @@ func _resolveOrderGroupBy(tls *libc.TLS, pNC uintptr, pSelect uintptr, pOrderBy 
 		pItem += 32
 	}
 	return _sqlite3ResolveOrderGroupBy(tls, pParse, pSelect, pOrderBy, zType)
+}
+
+type TReturning = struct {
+	FpParse    uintptr
+	FpReturnEL uintptr
+	FretTrig   TTrigger
+	FretTStep  TTriggerStep
+	FiRetCur   int32
+	FnRetCol   int32
+	FiRetReg   int32
+	FzName     [40]uint8
 }
 
 func _writeJournalHdr(tls *libc.TLS, pPager uintptr) (r int32) {

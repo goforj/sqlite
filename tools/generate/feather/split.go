@@ -103,6 +103,7 @@ func split(src []*ast.File, info *types.Info, dir string, target []string, versi
 	selected := driverSurface(filepath.Join(dir, "../../driver"), owner)
 	groups := plan(nodes, 18, partitions-2, extras(nodes, selected))
 	balance(nodes, groups)
+	singleRowReturning(nodes, decls)
 	emit(nodes, decls, owner, groups, info, dir, target, version, selected)
 }
 

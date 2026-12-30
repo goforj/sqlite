@@ -675,6 +675,8 @@ const OE_Default = 11
 
 const OMIT_TEMPDB = 0
 
+const OP_Cast = 89
+
 const OP_Copy = 81
 
 const OP_Destroy = 145
@@ -9535,6 +9537,9 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 			v2 = pParse + 56
 			v1 = *(*int32)(unsafe.Pointer(v2))
 			*(*int32)(unsafe.Pointer(v2)) = *(*int32)(unsafe.Pointer(v2)) + 1
+			if (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur < 0 {
+				v1 = ^v1
+			}
 			(*TReturning)(unsafe.Pointer(pReturning)).FiRetCur = v1
 		}
 		(*(*TNameContext)(unsafe.Pointer(bp + 208))).FpParse = pParse
@@ -9564,8 +9569,12 @@ func _codeReturningTrigger(tls *libc.TLS, pParse uintptr, pTrigger uintptr, pTab
 				i = i + 1
 			}
 			_sqlite3VdbeAddOp3(tls, v, int32(OP_MakeRecord), reg, i, reg+i)
-			_sqlite3VdbeAddOp2(tls, v, int32(OP_NewRowid), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i+1)
-			_sqlite3VdbeAddOp3(tls, v, int32(OP_Insert), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i, reg+i+1)
+			if (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur < 0 {
+				_sqlite3VdbeAddOp2(tls, v, int32(OP_Cast), reg+i, int32(SQLITE_AFF_BLOB))
+			} else {
+				_sqlite3VdbeAddOp2(tls, v, int32(OP_NewRowid), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i+1)
+				_sqlite3VdbeAddOp3(tls, v, int32(OP_Insert), (*TReturning)(unsafe.Pointer(pReturning)).FiRetCur, reg+i, reg+i+1)
+			}
 		}
 	}
 	_sqlite3ExprListDelete(tls, unsafe.Pointer(db), pNew)
