@@ -25,6 +25,34 @@ def module(name, checksum):
     return Path(path)
 
 
+def reduce_driver_allocations(raw):
+    """Keep transient statements local and copy result text once before SQLite releases it."""
+    def replace(old, new, count=1):
+        nonlocal raw
+        if raw.count(old) != count:
+            raise ValueError(f"Review driver change near {old.splitlines()[0]}")
+        raw = raw.replace(old, new)
+
+    replace(r"""	b := make([]byte, len)
+	copy(b, (*libc.RawMem)(unsafe.Pointer(p))[:len:len])
+	return string(b), nil""", r"""	return string((*libc.RawMem)(unsafe.Pointer(p))[:len:len]), nil""")
+
+    # Direct execution never publishes the temporary statement through
+    # driver.Stmt. Only explicit Prepare needs a separately owned wrapper.
+    replace("s, err := c.prepare(ctx, query)", """sqlText, err := libc.CString(query)
+	s := stmt{c: c, psql: sqlText}""", 2)
+    replace("return s.(*stmt).", "return s.", 2)
+    replace("func (s *stmt) query(", "func (s stmt) query(")
+
+    # Only a cancellable context shares the interrupt flag with a goroutine.
+    replace("var done int32", "var done *int32", 2)
+    replace("defer interruptOnDone(ctx, s.c, &done)()", """done = new(int32)
+		defer interruptOnDone(ctx, s.c, done)()""", 2)
+    replace("atomic.LoadInt32(&done) == 0", "(done == nil || atomic.LoadInt32(done) == 0)")
+    replace("atomic.LoadInt32(&done) != 0", "done != nil && atomic.LoadInt32(done) != 0")
+    return raw
+
+
 def generate(stage):
     for command in (["mod", "download"], ["mod", "verify"], ["test", "./feather"],
                     ["build", "-o", stage / "transform", "./feather"]):
@@ -39,6 +67,7 @@ def generate(stage):
             continue
         raw = src.read_text()
         if src.name == "sqlite.go":
+            raw = reduce_driver_allocations(raw)
             raw = f"//go:build !({TAGS})\n\n" + raw.replace('"modernc.org/sqlite/lib"', '"goforj.dev/sqlite/internal/abi"')
         (out / src.name).write_text(raw)
     for target in TARGETS:
