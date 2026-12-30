@@ -8,7 +8,11 @@ class PerformanceTests(unittest.TestCase):
     def setUp(self):
         self.build = {builds.STOCK: [(1, 1)], builds.DRIVER: [(.4, .5)]}
         self.runtime = {i: {"stock": [(100, 32, 1)] * 10, "generated": [(99, 32, 1)] * 10}
-                        for i in range(14)}
+                        for i in [*range(14), "BenchmarkSQLiteReturning"]}
+
+    def test_missing_returning_with_another_workload(self):
+        self.runtime["unrelated"] = self.runtime.pop("BenchmarkSQLiteReturning")
+        self.assertEqual(regressions(self.build, self.runtime), ["missing runtime workloads"])
 
     def test_outlier(self):
         self.runtime[0]["generated"][0] = (300, 32, 1)

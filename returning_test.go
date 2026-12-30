@@ -244,3 +244,29 @@ func collectReturningRows(stmt *sql.Stmt, args ...any) ([][]any, error) {
 	}
 	return result, rows.Err()
 }
+
+// BenchmarkSQLiteReturning measures a complete insert and readback. Checking
+// every key prevents a missing or stale row from appearing as a speedup.
+func BenchmarkSQLiteReturning(b *testing.B) {
+	db, err := sql.Open(sqlite.DriverName, ":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("CREATE TABLE entries(id INTEGER PRIMARY KEY, value TEXT NOT NULL)"); err != nil {
+		b.Fatal(err)
+	}
+	const query = "INSERT INTO entries(value) VALUES (?) RETURNING id"
+	var id, want int64
+	b.ReportAllocs()
+	for b.Loop() {
+		want++
+		if err := db.QueryRow(query, "entry").Scan(&id); err != nil {
+			b.Fatal(err)
+		}
+		if id != want {
+			b.Fatalf("generated ID %d, want %d", id, want)
+		}
+	}
+}

@@ -15,7 +15,7 @@ def regressions(compilation, runtime):
         generated = median(row[index] for row in compilation[builds.DRIVER])
         if generated > stock * 0.75:
             errors.append(f"{label} saved less than 25% of build time")
-    if len(runtime) < 14:
+    if len(runtime) < 15 or "BenchmarkSQLiteReturning" not in runtime:
         errors.append("missing runtime workloads")
     for name, pair in runtime.items():
         stock, generated = pair["stock"], pair["generated"]
